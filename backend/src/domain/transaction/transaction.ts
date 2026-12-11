@@ -32,20 +32,27 @@ export interface Transaction {
 
 export interface InstallmentDraft { amount: number; installmentNumber: number; date: Date }
 
+/** Avança `months` meses em UTC limitando o dia ao último dia do mês de destino (31/01 → 28/02 → 31/03). */
+export function addMonthsClamped(date: Date, months: number): Date {
+  const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(
+    target.getUTCFullYear(),
+    target.getUTCMonth(),
+    Math.min(date.getUTCDate(), lastDay),
+    date.getUTCHours(),
+    date.getUTCMinutes(),
+    date.getUTCSeconds(),
+    date.getUTCMilliseconds(),
+  ));
+}
+
 export function splitInstallments(amount: number, count: number, date: Date): InstallmentDraft[] {
   const base = Math.floor(amount / count);
   const remainder = amount % count;
   return Array.from({ length: count }, (_, index) => ({
     amount: index === count - 1 ? base + remainder : base,
     installmentNumber: index + 1,
-    date: new Date(Date.UTC(
-      date.getUTCFullYear(),
-      date.getUTCMonth() + index,
-      date.getUTCDate(),
-      date.getUTCHours(),
-      date.getUTCMinutes(),
-      date.getUTCSeconds(),
-      date.getUTCMilliseconds(),
-    )),
+    date: addMonthsClamped(date, index),
   }));
 }
