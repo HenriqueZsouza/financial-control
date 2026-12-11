@@ -260,6 +260,12 @@ test('users: exige mudança e aplica hash à nova senha', async () => {
 
 test('parcelas preservam centavos e meses, e cash gera um lançamento', async () => {
   assert.deepEqual(splitInstallments(100, 3, new Date('2026-01-15T00:00:00Z')).map((item) => item.amount), [33, 33, 34]);
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  assert.deepEqual(splitInstallments(1000, 10, new Date('2026-08-31T14:06:16.454Z')).map((item) => day(item.date)),
+    ['2026-08-31', '2026-09-30', '2026-10-31', '2026-11-30', '2026-12-31', '2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30', '2027-05-31']);
+  assert.ok(splitInstallments(1000, 10, new Date('2026-08-31T14:06:16.454Z')).every((item) => item.date.toISOString().endsWith('T14:06:16.454Z')));
+  assert.deepEqual(splitInstallments(300, 3, new Date('2027-01-30T21:58:04.736Z')).map((item) => day(item.date)), ['2027-01-30', '2027-02-28', '2027-03-30']);
+  assert.deepEqual(splitInstallments(300, 3, new Date('2028-01-31T10:00:00Z')).map((item) => day(item.date)), ['2028-01-31', '2028-02-29', '2028-03-31']);
   const repository = new Transactions(); const create = new CreateTransactionUseCase(repository, new Categories(), fixedClock, ids);
   const installment = await create.execute(1, { type: 'EXPENSE', name: 'Compra', amount: 100, categoryId: 1, paymentType: 'INSTALLMENT', installmentsCount: 3, date: new Date('2026-01-15T00:00:00Z') });
   assert.equal(installment.length, 3); assert.equal(repository.created.reduce((sum, item) => sum + item.amount, 0), 100); assert.deepEqual(repository.created.map((item) => item.date.getUTCMonth()), [0, 1, 2]);
