@@ -436,6 +436,43 @@ test('relatório de cartão usa o vencimento da fatura fechada, não a data da c
   const october = await new GetCreditCardReportUseCase(repo, payables, fixedClock).execute(1, periodOf(10, 2026));
   assert.equal(october.total, 1200);
   assert.equal(october.credit1x[0].name, 'Compra aberta');
+
+  const openByDefault = await new GetCreditCardReportUseCase(repo, payables, fixedClock).execute(1);
+  assert.deepEqual(openByDefault.period, { month: 10, year: 2026 });
+  assert.equal(openByDefault.credit1x[0].name, 'Compra aberta');
+});
+
+test('relatório de cartão sem período abre a fatura em aberto no mês seguinte ao último vencimento', async () => {
+  const repo = new Transactions();
+  const payables = new Payables(repo);
+  const decemberClock: Clock = { now: () => new Date('2026-12-11T15:00:00.000Z') };
+  const stamp = { createdAt: decemberClock.now(), updatedAt: decemberClock.now(), deletedAt: null as Date | null };
+  repo.invoiceDueDates.set(10, new Date('2026-12-10T00:00:00.000Z'));
+  payables.items = [{
+    id: 10,
+    userId: 1,
+    name: 'Fatura do cartão · venc. 10/12/2026',
+    amount: 8500,
+    dueDate: new Date('2026-12-10T00:00:00.000Z'),
+    source: 'CREDIT_CARD_INVOICE',
+    status: 'PENDING',
+    closedAt: decemberClock.now(),
+    paidAt: null,
+    paymentTransactionId: null,
+    createdAt: decemberClock.now(),
+    updatedAt: decemberClock.now(),
+    deletedAt: null,
+  }];
+  repo.items = [
+    { id: 1, userId: 1, categoryId: 1, type: 'EXPENSE', name: 'Compra de dezembro', amount: 8500, paymentType: 'CREDIT_1X', installmentsCount: null, installmentGroupId: null, installmentNumber: null, date: new Date('2026-12-02T12:00:00.000Z'), payableId: 10, ...stamp },
+    { id: 2, userId: 1, categoryId: 1, type: 'EXPENSE', name: 'Compra em aberto', amount: 1200, paymentType: 'CREDIT_1X', installmentsCount: null, installmentGroupId: null, installmentNumber: null, date: decemberClock.now(), payableId: null, ...stamp },
+  ];
+
+  const report = await new GetCreditCardReportUseCase(repo, payables, decemberClock).execute(1);
+
+  assert.deepEqual(report.period, { month: 1, year: 2027 });
+  assert.equal(report.total, 1200);
+  assert.equal(report.credit1x[0].name, 'Compra em aberto');
 });
 
 test('despesa no cartão não entra em totalExpense nem reduz o saldo', async () => {

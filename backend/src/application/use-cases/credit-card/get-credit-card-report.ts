@@ -13,12 +13,12 @@ export class GetCreditCardReportUseCase implements GetCreditCardReport {
 
   async execute(userId: number, period?: Parameters<GetCreditCardReport['execute']>[1]) {
     const now = this.clock.now();
-    const selected = period ?? periodOf(now.getUTCMonth() + 1, now.getUTCFullYear());
-    const closedItems = await this.transactions.listClosedCreditCardByDuePeriod(userId, selected);
     const latestInvoice = await this.payables.findLatestCreditCardInvoice(userId);
     const openInvoicePeriod = latestInvoice
       ? periodAfter(latestInvoice.dueDate)
       : periodOf(now.getUTCMonth() + 1, now.getUTCFullYear());
+    const selected = period ?? openInvoicePeriod;
+    const closedItems = await this.transactions.listClosedCreditCardByDuePeriod(userId, selected);
     const openItems = selected.month === openInvoicePeriod.month && selected.year === openInvoicePeriod.year
       ? await this.transactions.listOpenCreditCard(userId, now)
       : [];
