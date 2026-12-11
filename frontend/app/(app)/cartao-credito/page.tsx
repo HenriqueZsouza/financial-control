@@ -21,18 +21,27 @@ import { PeriodFilter } from '../../../components/PeriodFilter';
 import { TransactionTypeChip } from '../../../components/TransactionTypeChip';
 import { services } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
-import { currentPeriod, formatDateTime } from '../../../lib/dates';
+import { formatDateTime } from '../../../lib/dates';
 import { queryKeys } from '../../../lib/query-keys';
 import type { Category, Transaction } from '../../../lib/types';
 
 export default function CreditCardPage() {
-  const [period, setPeriod] = useState(currentPeriod);
+  const [period, setPeriod] = useState<{ month: number; year: number } | null>(null);
   const [category, setCategory] = useState<Category | null>(null);
   const { valuesVisible } = useAuth();
   const { data, isLoading, error } = useQuery({
-    queryKey: queryKeys.creditCard(period.month, period.year),
-    queryFn: () => services.creditCardReport(period.month, period.year),
+    queryKey: period
+      ? queryKeys.creditCard(period.month, period.year)
+      : queryKeys.creditCardOpen,
+    queryFn: () => {
+      if (!period) {
+        return services.creditCardReport();
+      }
+
+      return services.creditCardReport(period.month, period.year);
+    },
   });
+  const selectedPeriod = period ?? data?.period ?? null;
   const categories = useMemo(() => {
     if (!data) {
       return [];
@@ -69,13 +78,16 @@ export default function CreditCardPage() {
         title="Cartão de crédito"
         description="Compras à vista em 1x e parcelas agrupadas pelo vencimento da fatura."
         action={
-          <PeriodFilter
-            {...period}
-            onChange={(value) => {
-              setPeriod(value);
-              setCategory(null);
-            }}
-          />
+          selectedPeriod ? (
+            <PeriodFilter
+              month={selectedPeriod.month}
+              year={selectedPeriod.year}
+              onChange={(value) => {
+                setPeriod(value);
+                setCategory(null);
+              }}
+            />
+          ) : null
         }
       />
       {isLoading ? (

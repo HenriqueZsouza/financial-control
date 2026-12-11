@@ -51,7 +51,11 @@ export const services = {
   register: (data: Record<string, string>) => api<{ user: User }>('/api/auth/register', { method: 'POST', body: JSON.stringify(data) }),
   categories: () => api<Category[]>('/api/categories'),
   summary: (month: number, year: number) => api<Summary>(`/api/dashboard/summary?month=${month}&year=${year}`),
-  creditCardReport: (month: number, year: number) => api<CreditCardReport>(`/api/credit-card/report?month=${month}&year=${year}`),
+  creditCardReport: (month?: number, year?: number) => api<CreditCardReport>(
+    month != null && year != null
+      ? `/api/credit-card/report?month=${month}&year=${year}`
+      : '/api/credit-card/report',
+  ),
   openCreditCardInvoice: () => api<OpenCreditCardInvoice>('/api/credit-card/open-invoice'),
   closeCreditCardInvoice: (dueDate: string) => api<Payable>('/api/credit-card/invoices/close', {
     method: 'POST',
