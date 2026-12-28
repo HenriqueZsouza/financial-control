@@ -80,7 +80,7 @@ export const openApiDocument = {
         tags: ['Credit card'],
         summary: 'Relatório mensal de compras no cartão',
         security: bearerSecurity,
-        description: 'Soma e lista lançamentos `CREDIT_1X` e `INSTALLMENT` das faturas que vencem no período. A fatura aberta aparece no mês seguinte ao vencimento da última fatura fechada, ou no mês atual se não houver uma anterior. `CASH` não entra. Sem `month`/`year`, usa esse mês da fatura em aberto.',
+        description: 'Soma e lista lançamentos `CREDIT_1X` e `INSTALLMENT` das faturas que vencem no período. A fatura aberta aparece no mês seguinte ao vencimento da última fatura fechada (ou no mês atual se não houver uma anterior), já incluindo as parcelas previstas para o ciclo. Meses seguintes projetam as parcelas futuras por ciclo de fechamento. `CASH` não entra. Sem `month`/`year`, usa o mês da fatura em aberto.',
         parameters: periodParameters,
         responses: {
           '200': { description: 'Relatório do período', ...json('CreditCardReport') },
@@ -94,7 +94,7 @@ export const openApiDocument = {
         tags: ['Credit card'],
         summary: 'Fatura em aberto',
         security: bearerSecurity,
-        description: 'Totais das compras `CREDIT_1X` e `INSTALLMENT` ainda sem conta a pagar, com `date` até agora. Não fecha a fatura.',
+        description: 'Totais das compras `CREDIT_1X` e `INSTALLMENT` ainda sem conta a pagar pertencentes ao ciclo da fatura em aberto (incluindo parcelas previstas para o ciclo). Não fecha a fatura.',
         responses: {
           '200': { description: 'Fatura em aberto', ...json('OpenCreditCardInvoice') },
           '401': error('Token ausente ou inválido.', 'UNAUTHENTICATED'),

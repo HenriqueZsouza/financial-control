@@ -50,9 +50,9 @@ Para investir, use `"type": "INVESTMENT"`. Investimentos não entram em `totalEx
 
 Para parcelar, envie `paymentType: "INSTALLMENT"` e `installmentsCount`. A API distribui as parcelas mensalmente.
 
-`GET /api/credit-card/report` devolve as compras `CREDIT_1X` e as parcelas `INSTALLMENT` agrupadas pelo mês de **vencimento da fatura**. Assim, uma compra feita em julho e vinculada a uma fatura que vence em setembro aparece no filtro de setembro. `CASH` não entra. Sem `month`/`year`, usa o mês da fatura em aberto: o mês seguinte ao vencimento da última fatura fechada; sem fechamento anterior, o mês atual. Ao fechá-la, suas linhas passam a constar no mês do vencimento informado.
+`GET /api/credit-card/report` devolve as compras `CREDIT_1X` e as parcelas `INSTALLMENT` agrupadas pelo mês de **vencimento da fatura**. Assim, uma compra feita em julho e vinculada a uma fatura que vence em setembro aparece no filtro de setembro. `CASH` não entra. Sem `month`/`year`, usa o mês da fatura em aberto: o mês seguinte ao vencimento da última fatura fechada; sem fechamento anterior, o mês atual. Na fatura em aberto e nos meses seguintes, as parcelas já cadastradas aparecem imediatamente projetadas pelo ciclo de fechamento (ou pelo mês calendário sem fechamento anterior), sem esperar a data da parcela chegar. Ao fechá-la, suas linhas passam a constar no mês do vencimento informado.
 
-`GET /api/credit-card/open-invoice` soma só o que ainda não foi fechado, com `date` até o instante atual. A fatura **não** fecha sozinha: só `POST /api/credit-card/invoices/close` com `dueDate` cria a conta a pagar (snapshot). Sem linhas em aberto: `422 EMPTY_OPEN_INVOICE`.
+`GET /api/credit-card/open-invoice` soma os lançamentos em aberto do ciclo atual da fatura (mesma regra da fatura aberta em `/api/credit-card/report`, já incluindo parcelas previstas para o ciclo). A fatura **não** fecha sozinha: só `POST /api/credit-card/invoices/close` com `dueDate` cria a conta a pagar (snapshot) com o que tem `date` até o momento do fechamento. Sem linhas em aberto: `422 EMPTY_OPEN_INVOICE`.
 
 `GET /api/payables` filtra pelo mês/ano do **vencimento**. Sem período, usa o mês atual. Não há `POST /api/payables` nesta versão.
 
