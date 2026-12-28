@@ -1,5 +1,5 @@
 import { PaymentType as PrismaPaymentType, TransactionSource as PrismaTransactionSource, TransactionType as PrismaTransactionType } from '@prisma/client';
-import type { TransactionRepository, CreateTransactionData, TransactionFilters, UpdateTransactionData } from '../../../application/ports/outbound/transaction-repository.js';
+import type { TransactionRepository, CreateTransactionData, OpenCreditCardDateRange, TransactionFilters, UpdateTransactionData } from '../../../application/ports/outbound/transaction-repository.js';
 import type { PaymentType, Transaction, TransactionSource, TransactionType } from '../../../domain/transaction/transaction.js';
 import { prisma } from './prisma-client.js';
 
@@ -164,6 +164,16 @@ export class PrismaTransactionRepository implements TransactionRepository {
   }
 
   listOpenCreditCard(userId: number, now: Date): Promise<Transaction[]> {
+    return this.listOpenCreditCardInRange(userId, { lte: now });
+  }
+
+  listOpenCreditCardInRange(userId: number, range: OpenCreditCardDateRange): Promise<Transaction[]> {
+    const date = {
+      ...(range.gt ? { gt: range.gt } : {}),
+      ...(range.gte ? { gte: range.gte } : {}),
+      ...(range.lt ? { lt: range.lt } : {}),
+      ...(range.lte ? { lte: range.lte } : {}),
+    };
     return prisma.transaction.findMany({
       where: {
         userId,
@@ -172,7 +182,7 @@ export class PrismaTransactionRepository implements TransactionRepository {
         paymentType: {
           in: [PrismaPaymentType.CREDIT_1X, PrismaPaymentType.INSTALLMENT],
         },
-        date: { lte: now },
+        ...(Object.keys(date).length ? { date } : {}),
       },
       include: { category: true },
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],

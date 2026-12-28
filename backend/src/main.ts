@@ -89,7 +89,7 @@ const controllers = {
   dashboard: new DashboardController(new GetDashboardSummaryUseCase(transactions, clock)),
   creditCard: new CreditCardController(
     new GetCreditCardReportUseCase(transactions, payables, clock),
-    new GetOpenCreditCardInvoiceUseCase(transactions, clock),
+    new GetOpenCreditCardInvoiceUseCase(transactions, payables, clock),
     new CloseCreditCardInvoiceUseCase(transactions, payables, clock),
   ),
   payables: new PayableController(

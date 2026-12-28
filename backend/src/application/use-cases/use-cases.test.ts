@@ -6,7 +6,7 @@ import { isCashExpense, splitInstallments } from '../../domain/transaction/trans
 import type { CategoryRepository } from '../ports/outbound/category-repository.js';
 import type { Clock, IdGenerator, PasswordHasher, TokenIssuer } from '../ports/outbound/security.js';
 import type { CloseInvoiceData, PayPayableData, PayableRepository } from '../ports/outbound/payable-repository.js';
-import type { CreateTransactionData, TransactionRepository } from '../ports/outbound/transaction-repository.js';
+import type { CreateTransactionData, OpenCreditCardDateRange, TransactionRepository } from '../ports/outbound/transaction-repository.js';
 import type { CreateUserData, UpdateUserData, UserRepository } from '../ports/outbound/user-repository.js';
 import type { Payable } from '../../domain/payable/payable.js';
 import { RegisterUserUseCase } from './auth/register-user.js';
@@ -142,12 +142,18 @@ class Transactions implements TransactionRepository {
   }
 
   async listOpenCreditCard(userId: number, now: Date) {
+    return this.listOpenCreditCardInRange(userId, { lte: now });
+  }
+  async listOpenCreditCardInRange(userId: number, range: OpenCreditCardDateRange) {
     return this.items.filter((item) => {
       if (item.deletedAt) return false;
       if (item.userId !== userId) return false;
       if (item.paymentType !== 'CREDIT_1X' && item.paymentType !== 'INSTALLMENT') return false;
       if (item.payableId != null) return false;
-      if (item.date > now) return false;
+      if (range.gt && !(item.date > range.gt)) return false;
+      if (range.gte && !(item.date >= range.gte)) return false;
+      if (range.lt && !(item.date < range.lt)) return false;
+      if (range.lte && !(item.date <= range.lte)) return false;
       return true;
     }) as any;
   }
@@ -508,7 +514,7 @@ test('fatura em aberto ignora cash, futuro, fechado, outro usuário e soft delet
     { id: 6, userId: 2, categoryId: 1, type: 'EXPENSE', name: 'Outro', amount: 9999, paymentType: 'CREDIT_1X', installmentsCount: null, installmentGroupId: null, installmentNumber: null, date: now, ...stamp },
     { id: 7, userId: 1, categoryId: 1, type: 'EXPENSE', name: 'Apagado', amount: 1111, paymentType: 'CREDIT_1X', installmentsCount: null, installmentGroupId: null, installmentNumber: null, date: now, ...stamp, deletedAt: now },
   ];
-  const open = await new GetOpenCreditCardInvoiceUseCase(repo, fixedClock).execute(1);
+  const open = await new GetOpenCreditCardInvoiceUseCase(repo, new Payables(repo), fixedClock).execute(1);
   assert.equal(open.total, 9500);
   assert.equal(open.credit1xCount, 2);
   assert.equal(open.installmentCount, 0);
@@ -541,15 +547,16 @@ test('fechar fatura cria conta a pagar, esvazia aberto e não muda o saldo', asy
   assert.equal(repo.items[0].payableId, payable.id);
   assert.equal(repo.items[1].payableId, payable.id);
   assert.equal(repo.items[2].payableId, null);
-  const after = await new GetOpenCreditCardInvoiceUseCase(repo, fixedClock).execute(1);
-  assert.equal(after.total, 0);
+  const after = await new GetOpenCreditCardInvoiceUseCase(repo, payables, fixedClock).execute(1);
+  assert.equal(after.total, 30000);
+  assert.equal(after.installmentCount, 1);
   const summary = await new GetDashboardSummaryUseCase(repo, fixedClock).execute(1);
   assert.equal(summary.totalExpense, 0);
   assert.equal(summary.balance, 0);
   await expectsDomainError(() => close.execute(1, { dueDate: new Date('2026-09-10T00:00:00.000Z') }), 'EMPTY_OPEN_INVOICE');
 
   const laterClock: Clock = { now: () => new Date('2026-09-13T12:34:56.000Z') };
-  const laterOpen = await new GetOpenCreditCardInvoiceUseCase(repo, laterClock).execute(1);
+  const laterOpen = await new GetOpenCreditCardInvoiceUseCase(repo, payables, laterClock).execute(1);
   assert.equal(laterOpen.total, 30000);
   assert.equal(laterOpen.installmentCount, 1);
 });
@@ -677,4 +684,103 @@ test('lançamento em fatura fechada não exclui nem altera valor', async () => {
   await expectsDomainError(() => update.execute(1, 1, { paymentType: 'CASH' }), 'INVOICE_LOCKED');
   const renamed = await update.execute(1, 1, { name: 'Ajuste' });
   assert.equal(renamed.name, 'Ajuste');
+});
+
+test('parcelas futuras aparecem imediatamente na fatura aberta, nos meses seguintes e no card da home', async () => {
+  const repo = new Transactions();
+  const payables = new Payables(repo);
+  const dec28Clock: Clock = { now: () => new Date('2026-12-28T14:00:00.000Z') };
+  const stamp = { createdAt: dec28Clock.now(), updatedAt: dec28Clock.now(), deletedAt: null as Date | null };
+
+  repo.invoiceDueDates.set(5, new Date('2027-01-03T00:00:00.000Z'));
+  payables.items = [{
+    id: 5,
+    userId: 1,
+    name: 'Fatura do cartão · venc. 03/01/2027',
+    amount: 10000,
+    dueDate: new Date('2027-01-03T00:00:00.000Z'),
+    source: 'CREDIT_CARD_INVOICE',
+    status: 'PENDING',
+    closedAt: new Date('2026-12-25T13:27:56.852Z'),
+    paidAt: null,
+    createdAt: new Date('2026-12-25T13:27:56.852Z'),
+  }];
+
+  // Compra de 20/12 em 5x de R$ 100: parcela 1 já fechada em Jan/2027, parcelas 2..5 em aberto
+  const parts = splitInstallments(50000, 5, new Date('2026-12-20T15:00:00.000Z'));
+  repo.items = parts.map((part, i) => ({
+    id: i + 1,
+    userId: 1,
+    categoryId: 1,
+    type: 'EXPENSE',
+    name: 'Compra 5x',
+    amount: part.amount,
+    paymentType: 'INSTALLMENT',
+    installmentsCount: 5,
+    installmentGroupId: 99,
+    installmentNumber: part.installmentNumber,
+    date: part.date,
+    payableId: i === 0 ? 5 : null,
+    ...stamp,
+  }));
+
+  const report = new GetCreditCardReportUseCase(repo, payables, dec28Clock);
+  const openCard = new GetOpenCreditCardInvoiceUseCase(repo, payables, dec28Clock);
+
+  const jan = await report.execute(1, periodOf(1, 2027));
+  assert.deepEqual(jan.installments.map((item) => item.installmentNumber), [1]);
+
+  const feb = await report.execute(1, periodOf(2, 2027));
+  assert.deepEqual(feb.installments.map((item) => item.installmentNumber), [2]);
+  assert.equal(feb.total, 10000);
+
+  // Card da tela inicial segue a mesma regra da fatura aberta (Fev/2027)
+  const home = await openCard.execute(1);
+  assert.equal(home.total, 10000);
+  assert.equal(home.installmentCount, 1);
+
+  const mar = await report.execute(1, periodOf(3, 2027));
+  assert.deepEqual(mar.installments.map((item) => item.installmentNumber), [3]);
+
+  const apr = await report.execute(1, periodOf(4, 2027));
+  assert.deepEqual(apr.installments.map((item) => item.installmentNumber), [4]);
+
+  const may = await report.execute(1, periodOf(5, 2027));
+  assert.deepEqual(may.installments.map((item) => item.installmentNumber), [5]);
+
+  const jun = await report.execute(1, periodOf(6, 2027));
+  assert.equal(jun.total, 0);
+});
+
+test('sem fatura fechada anterior, parcelas futuras aparecem imediatamente por mês calendário', async () => {
+  const repo = new Transactions();
+  const payables = new Payables(repo);
+  const stamp = { createdAt: fixedClock.now(), updatedAt: fixedClock.now(), deletedAt: null as Date | null, payableId: null as number | null };
+
+  // Hoje é 13/08/2026; compra parcelada em 3x com data 20/08/2026
+  const parts = splitInstallments(30000, 3, new Date('2026-08-20T15:00:00.000Z'));
+  repo.items = parts.map((part, i) => ({
+    id: i + 1,
+    userId: 1,
+    categoryId: 1,
+    type: 'EXPENSE',
+    name: 'Parcelado novo',
+    amount: part.amount,
+    paymentType: 'INSTALLMENT',
+    installmentsCount: 3,
+    installmentGroupId: 50,
+    installmentNumber: part.installmentNumber,
+    date: part.date,
+    ...stamp,
+  }));
+
+  const report = new GetCreditCardReportUseCase(repo, payables, fixedClock);
+  const home = await new GetOpenCreditCardInvoiceUseCase(repo, payables, fixedClock).execute(1);
+  assert.equal(home.total, 10000);
+  assert.equal(home.installmentCount, 1);
+
+  assert.deepEqual((await report.execute(1, periodOf(8, 2026))).installments.map((i) => i.installmentNumber), [1]);
+  assert.deepEqual((await report.execute(1, periodOf(9, 2026))).installments.map((i) => i.installmentNumber), [2]);
+  assert.deepEqual((await report.execute(1, periodOf(10, 2026))).installments.map((i) => i.installmentNumber), [3]);
+  assert.equal((await report.execute(1, periodOf(11, 2026))).total, 0);
 });
